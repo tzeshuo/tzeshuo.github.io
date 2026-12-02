@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SYDE 572 - Assignment 5</title>
+    <link rel="stylesheet" href="../style.css">
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']],
+                displayMath: [['$$', '$$'], ['\\[', '\\]']]
+            },
+            svg: {
+                fontCache: 'global'
+            }
+        };
+    </script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+
+    <h1>SYDE 572</h1>
+    <p class="subtitle">Assignment 5 &mdash; Value Iteration &amp; Q-Learning</p>
+    <p><a href="../index.html">&larr; Back to course assignments</a></p>
+
+    <h2>Assignment Overview</h2>
+    <p>
+        In this assignment, we analyze Markov Decision Processes (MDPs) through two foundational reinforcement learning paradigms using the
+        <code>simple_rl</code> library (<code>neevparikh/simple_rl</code> fork):
+        <strong>Value Iteration (VI)</strong>, a model-based dynamic programming planning algorithm (Problem 1), and
+        <strong>Q-Learning</strong>, a model-free temporal-difference control algorithm (Problem 2).
+        All experiments, Pygame GridWorld snapshots, and multi-instance learning curves were executed via
+        <a href="./run_a5.py"><code>run_a5.py</code></a> matching the exact parameterizations in
+        <code>examples/value_iteration_update_viz_example.py</code> and <code>examples/q_learning_viz_example.py</code>.
+    </p>
+
+    <h2>Problem 1 &mdash; Value Iteration in <code>simple_rl</code></h2>
+
+    <h3>1(a) Configured $4 \times 4$ GridWorld Setup</h3>
+    <p>
+        Using <code>value_iteration_update_viz_example.py</code> with 1-indexed coordinates, we instantiate a $4 \times 4$ GridWorld with
+        agent start at <code>(1, 1)</code> (bottom-left), wall at <code>(1, 2)</code>, goal at <code>(4, 4)</code> (top-right, reward $+1.0 - 0.1 = +0.9$),
+        and lava at <code>(4, 3)</code> (reward $-1.0$), using default parameters ($\gamma = 0.95$, $\text{slip} = 0.05$, $\text{step\_cost} = 0.1$, $\delta = 0.0001$):
+    </p>
+    <pre><code>python 5/simple_rl/examples/value_iteration_update_viz_example.py -w 4 -H 4 -il "(1,1)" -gl "[(4,4)]" -ll "[(4,3)]" -W "[(1,2)]" --skip</code></pre>
+
+    <figure style="margin: 18px 0 32px;">
+        <img
+            class="plot"
+            style="max-width: 520px;"
+            src="./media/p1_a_gridworld.png"
+            alt="Configured 4x4 GridWorld showing start, wall, goal, lava, state values, and converged VI policy arrows"
+        >
+        <figcaption style="color: var(--muted); font-size: 0.95rem;">
+            Converged $4 \times 4$ GridWorld ($\gamma = 0.95$, $\delta = 0.0001$, 7 iterations, $V(1,1) = +0.2087$).
+            The blue triangle marks start <code>(1,1)</code>, gray square marks wall <code>(1,2)</code>, red circle marks lava <code>(4,3)</code>, and green circle marks goal <code>(4,4)</code>.
+        </figcaption>
+    </figure>
+
+    <h3>1(b) Effect of Discount Factor $\gamma$</h3>
+
+    <h4>(i) Varying $\gamma \in \{0.9, 0.7, 0.1, 0.001\}$ (Constant $\delta = 0.0001$)</h4>
+    <p>
+        Keeping $\delta = 0.0001$ constant and sweeping $\gamma$ demonstrates how strongly the discount factor shapes both state values and optimal actions:
+    </p>
+
+    <img
+        class="plot"
+        src="./media/p1_b_gammas_comparison.png"
+        alt="Comparison of GridWorld values and policy arrows across gamma = 0.9, 0.7, 0.1, 0.001"
+    >
+
+    <table>
+        <thead>
+            <tr>
+                <th>Discount Factor ($\gamma$)</th>
+                <th>Iterations to Converge</th>
+                <th>Initial State Value $V(1,1)$</th>
+                <th>Policy at <code>(1,1)</code> &amp; <code>(3,3)</code></th>
+                <th>Shortest Path to Goal Taken?</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><b>0.9</b></td>
+                <td>7</td>
+                <td>+0.0883</td>
+                <td><code>(1,1): &gt;</code>, <code>(3,3): ^</code></td>
+                <td>Yes &mdash; navigates cleanly around wall <code>(1,2)</code> and lava <code>(4,3)</code>.</td>
+            </tr>
+            <tr>
+                <td><b>0.7</b></td>
+                <td>6</td>
+                <td>-0.1424</td>
+                <td><code>(1,1): &gt;</code>, <code>(3,3): ^</code></td>
+                <td>Yes &mdash; same path, though distant states turn negative due to step-cost discounting.</td>
+            </tr>
+            <tr>
+                <td><b>0.1</b></td>
+                <td>4</td>
+                <td>-0.1111</td>
+                <td><code>(1,1): &lt;</code>, <code>(3,3): ^</code></td>
+                <td>No &mdash; distant cells (e.g., <code>(1,1)</code>, <code>(4,2)</code>, <code>(4,1)</code>) stop routing toward goal.</td>
+            </tr>
+            <tr>
+                <td><b>0.001</b></td>
+                <td>3</td>
+                <td>-0.1001</td>
+                <td><code>(1,1): &lt;</code>, <code>(3,3): &lt;</code></td>
+                <td>No &mdash; only <code>(3,4)</code> points to goal; distant cells collapse to immediate reward $-0.10$.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>
+        <strong>Does it always take the shortest path? Explain what this tells us about $\gamma$:</strong>
+        No. When $\gamma$ is large ($0.9$ or $0.7$), the discounted future reward from reaching the goal ($\gamma^k \cdot 0.9$) still outweighs the accumulated $-0.1$ step penalties, so VI computes the shortest safe route from every cell to <code>(4,4)</code> while steering clear of lava at <code>(4,3)</code>.
+        However, when $\gamma$ becomes very small ($0.1$ or $0.001$), the agent becomes <strong>myopic (short-sighted)</strong>: a goal $d = 6$ steps away contributes only $0.1^6 \approx 10^{-6}$ (or $0.001^6 = 10^{-18}$) to $V(1,1)$, which is negligible relative to immediate $-0.1$ step penalties and floating-point precision/sampling noise. As a result, states more than 1&ndash;2 steps from the goal no longer follow the shortest path (e.g., <code>(1,1)</code> points <code>&lt;</code> into the boundary wall and <code>(3,3)</code> at $\gamma = 0.001$ points <code>&lt;</code>), and VI converges in fewer iterations because future backups vanish almost immediately.
+    </p>
+
+    <h4>(ii) Running Value Iteration with $\gamma = 1.0$</h4>
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; margin: 16px 0 24px;">
+        <img
+            class="plot"
+            style="max-width: 360px; margin: 0;"
+            src="./media/p1_b_gamma_1.png"
+            alt="GridWorld policy and values for gamma = 1.0"
+        >
+        <div style="flex: 1; min-width: 280px;">
+            <p style="margin-top: 0;">
+                <strong>Did VI converge at $\gamma = 1$?</strong> Yes &mdash; Value Iteration converged cleanly in just <strong>8 iterations</strong> (well below the 500-iteration limit), yielding $V(1,1) = +0.3663$ and the optimal safe policy.
+            </p>
+            <p>
+                <strong>Why did it converge even though $\gamma \ge 1$ is not a contraction?</strong>
+                Normally, the Bellman backup operator is a $\gamma$-contraction in $L_\infty$-norm only when $\gamma &lt; 1$.
+                However, this GridWorld is an absorbing <strong>Stochastic Shortest-Path (SSP) MDP</strong> with two essential properties:
+            </p>
+            <ul>
+                <li>Every non-terminal transition incurs a strictly negative step cost ($-0.1 &lt; 0$).</li>
+                <li>Both <code>goal</code> and <code>lava</code> are absorbing terminal states (zero future value accumulation once entered).</li>
+            </ul>
+            <p>
+                Because wandering indefinitely accumulates unbounded negative return ($-\infty$), every optimal policy must terminate in a finite expected number of steps (i.e., is <em>proper</em>), guaranteeing a unique finite fixed point $V^*$ and finite convergence even at $\gamma = 1$.
+            </p>
+            <p style="margin-bottom: 0;">
+                <strong>How to modify the GridWorld so VI does not converge at $\gamma = 1$:</strong>
+                Make non-terminal steps yield a positive reward (e.g., set <code>step_cost = -0.1</code> so each step yields $+0.1$), or remove terminal absorption from the goal / trap the agent in an inescapable loop with $+0.1$ per step. In our verification counterexample (trapped/positive step reward $+0.1$ at $\gamma = 1.0$), VI ran all <strong>500 iterations</strong> without converging ($V(1,1)$ grew linearly to $+50.10$ and diverges toward $+\infty$).
+            </p>
+        </div>
+    </div>
+
+    <h3>1(c) Effect of Convergence Threshold $\delta$ (Constant $\gamma = 0.95$)</h3>
+    <p>
+        Lowering $\delta$ tightens the Bellman stopping criterion $\max_{s \in S} |V_k(s) - V_{k-1}(s)| \le \delta$, requiring more backups before termination:
+    </p>
+
+    <div class="plot-group">
+        <div>
+            <table style="margin: 0;">
+                <thead>
+                    <tr>
+                        <th>Threshold ($\delta$)</th>
+                        <th>Iterations</th>
+                        <th>$V(1,1)$</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td><b>1.0</b></td><td>1</td><td>-0.195000</td></tr>
+                    <tr><td><b>0.1</b></td><td>4</td><td>+0.201138</td></tr>
+                    <tr><td><b>0.01</b></td><td>5</td><td>+0.208006</td></tr>
+                    <tr><td><b>0.001</b></td><td>6</td><td>+0.208604</td></tr>
+                    <tr><td><b>0.0001</b></td><td>7</td><td>+0.208653</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <figure>
+            <img
+                class="plot"
+                src="./media/p1_c_delta_iters.png"
+                alt="Plot of iterations to convergence versus decreasing delta"
+            >
+        </figure>
+    </div>
+
+    <p>
+        <strong>Explanation:</strong> As $\delta$ decreases exponentially by factors of $10$, the iteration count increases roughly linearly (logarithmically in $1/\delta$): $1 \to 4 \to 5 \to 6 \to 7$.
+        Because the Bellman operator is a $\gamma$-contraction ($\|V_{k+1} - V_k\|_\infty \le \gamma \|V_k - V_{k-1}\|_\infty$), the maximum update residual decays geometrically at rate $\gamma^k = 0.95^k$ (once the value wave reaches across the $4 \times 4$ grid).
+        Notice also that at $\delta = 1.0$, VI stops after just 1 iteration (because initial updates on non-goal cells are $< 1.0$), leaving $V(1,1) = -0.195$ before the goal's $+0.9$ reward even finishes propagating to the start cell.
+    </p>
+
+    <h3>1(d) Impossible-to-Reach Goal &amp; Bellman Backup Proof</h3>
+    <p>
+        We construct the $4 \times 4$ GridWorld with start at <code>(1, 1)</code>, goal at <code>(4, 4)</code>, no lava, and three walls immediately surrounding <code>(1, 1)</code> at <code>[(1,2), (2,1), (2,2)]</code> (with defaults $\gamma = 0.95$, $\text{slip} = 0.05$, $\text{step\_cost} = 0.1$, $\delta = 0.0001$):
+    </p>
+    <pre><code>python 5/simple_rl/examples/value_iteration_update_viz_example.py -w 4 -H 4 -il "(1,1)" -gl "[(4,4)]" -ll "[]" -W "[(1,2),(2,1),(2,2)]" --skip</code></pre>
+
+    <figure style="margin: 18px 0 24px;">
+        <img
+            class="plot"
+            style="max-width: 480px;"
+            src="./media/p1_d_trapped.png"
+            alt="Trapped 4x4 GridWorld with three walls around (1,1) showing V(1,1) = -2.0 and positive values outside walls"
+        >
+    </figure>
+
+    <h4>(i) Is the value function 0 at states that the agent cannot reach?</h4>
+    <p>
+        <strong>No.</strong> As clearly visible in the screenshot above, all non-wall states on the far side of the barrier (such as <code>(1,3) = +0.47</code>, <code>(2,3) = +0.60</code>, <code>(3,1) = +0.47</code>, and <code>(4,3) = +0.89</code>) converge to positive values with optimal arrows pointing toward <code>(4,4)</code>, even though an agent starting at <code>(1,1)</code> can never reach them.
+        This occurs because Value Iteration is a <strong>global dynamic programming sweep</strong> over the entire non-wall state space $S$ (in <code>simple_rl</code>, <code>mdp.get_all_agent_states()</code>), computing the optimal expected return from <em>every</em> state $s \in S$ regardless of whether $s$ is reachable from <code>init_loc</code>.
+    </p>
+
+    <h4>(ii) Convergence &amp; Proof for the Initial State $V(1,1)$</h4>
+    <p>
+        <strong>Yes, $V(1,1)$ converges specifically to $-2.0$.</strong> With $\delta = 0.0001$, VI terminated after <strong>136 iterations</strong> at $V(1,1) = -1.998132$ (displayed as <code>-2.0</code> rounded to two decimal places in Pygame).
+    </p>
+    <div class="equation-box">
+        <p><strong>Proof via Iterative Bellman Backups:</strong></p>
+        <p>
+            Because <code>(1,2)</code> and <code>(2,1)</code> are walls and the grid boundary lies to the left and below <code>(1,1)</code>, every action $a \in \{\text{up}, \text{down}, \text{left}, \text{right}\}$ (intended move or perpendicular slip) keeps the agent in state $s_0 = (1,1)$ with probability $P(s_0 \mid s_0, a) = 1$ and yields immediate reward $R(s_0, a, s_0) = -0.1$.
+        </p>
+        $$V_0(s_0) = 0$$
+        $$V_k(s_0) = \max_a \left[ -0.1 + 0.95 \, V_{k-1}(s_0) \right] = -0.1 + 0.95 \, V_{k-1}(s_0)$$
+        <p>Unrolling the recurrence by induction yields a finite geometric series:</p>
+        $$V_1(s_0) = -0.1, \qquad V_2(s_0) = -0.1(1 + 0.95), \qquad \dots, \qquad V_k(s_0) = -0.1 \sum_{j=0}^{k-1} (0.95)^j = -0.1 \left( \frac{1 - 0.95^k}{1 - 0.95} \right) = -2.0 \left(1 - 0.95^k\right)$$
+        <p>Taking the limit $k \to \infty$ gives the exact fixed point:</p>
+        $$V^*(1,1) = \lim_{k \to \infty} V_k(s_0) = \frac{-0.1}{1 - 0.95} = \mathbf{-2.0}$$
+        <p>
+            At iteration $k = 136$, the stopping condition triggers since $|V_{136}(s_0) - V_{135}(s_0)| = 0.1 \times 0.95^{135} \approx 0.0000983 &lt; \delta = 0.0001$, giving $V_{136}(s_0) = -2.0(1 - 0.95^{136}) = \mathbf{-1.998132}$, matching the code output exactly.
+        </p>
+    </div>
+
+    <h3>1(e) State Space Scaling &amp; Time Complexity</h3>
+
+    <h4>(i) Empirical Scaling on Default GridWorlds ($5 \times 5$ to $25 \times 25$)</h4>
+    <table>
+        <thead>
+            <tr>
+                <th>Grid Size ($W \times H$)</th>
+                <th>Non-Wall States ($|S|$)</th>
+                <th>VI Iterations ($K$)</th>
+                <th>Transition Sampling Time (s)</th>
+                <th>Bellman Backup Loop Time (s)</th>
+                <th>Total VI Time (s)</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>$5 \times 5$</td><td>24</td><td>7</td><td>0.2324</td><td>0.0094</td><td><b>0.2417</b></td></tr>
+            <tr><td>$10 \times 10$</td><td>99</td><td>13</td><td>0.6782</td><td>0.0439</td><td><b>0.7221</b></td></tr>
+            <tr><td>$15 \times 15$</td><td>224</td><td>19</td><td>1.6410</td><td>0.4201</td><td><b>2.0612</b></td></tr>
+            <tr><td>$20 \times 20$</td><td>399</td><td>29</td><td>3.3022</td><td>0.6294</td><td><b>3.9317</b></td></tr>
+            <tr><td>$25 \times 25$</td><td>624</td><td>40</td><td>6.5122</td><td>0.9947</td><td><b>7.5069</b></td></tr>
+        </tbody>
+    </table>
+
+    <img
+        class="plot"
+        src="./media/p1_e_scaling.png"
+        alt="Total VI runtime and component breakdown versus number of states |S|"
+    >
+
+    <p>
+        <strong>Observed Relationship:</strong> Total runtime increases roughly linearly to slightly super-linearly with the number of states $|S|$ (growing by $\sim 31\times$ from 0.24s to 7.51s as $|S|$ grows $26\times$ from 24 to 624 states).
+    </p>
+
+    <h4>(ii) Theoretical Big-$O$ Complexity of One VI Iteration</h4>
+    <p>From the given pseudocode:</p>
+    <pre><code>for each state s do
+    V_k[s] = max_a sum_{s'} P(s'|s,a) * (R(s,a,s') + gamma * V_{k-1}[s'])</code></pre>
+    <ul>
+        <li>The outer loop visits all $|S|$ states.</li>
+        <li>Inside each state, it evaluates all $|A|$ actions to compute the $\max_a$.</li>
+        <li>For each $(s, a)$ pair, the inner sum iterates over all successor states $s' \in S$ (up to $|S|$ terms in a dense, arbitrary MDP), with each lookup and arithmetic operation taking $O(1)$ time.</li>
+    </ul>
+    <div class="equation-box">
+        $$\text{Time per Iteration (General Tabular MDP)} = O\left(|S| \cdot |A| \cdot |S|\right) = \mathbf{O(|S|^2 |A|)}$$
+        <p style="margin-top: 8px;">
+            <em>Sparse MDP note:</em> If each $(s, a)$ can transition to at most $b = O(1)$ next states (as in a 4-neighbor GridWorld where $b \le 3$), one iteration simplifies to $\mathbf{O(|S| |A|)}$.
+        </p>
+    </div>
+
+    <h4>(iii) Comparing Answers (i) and (ii)</h4>
+    <p>
+        <strong>Are they the same? Why or why not?</strong>
+        No &mdash; part (ii) gives the <em>worst-case time of a single iteration</em> on an arbitrary dense MDP ($O(|S|^2 |A|)$), whereas part (i) measures the <em>total end-to-end runtime until convergence</em> of <code>simple_rl</code>'s <code>ValueIteration</code> on a sparse GridWorld:
+    </p>
+    <ul>
+        <li><strong>Sparsity eliminates the extra $|S|$ factor per iteration:</strong> In <code>simple_rl</code>, <code>ValueIteration</code> loops over <code>trans_dict[s][a].keys()</code>, which contains at most 3 reachable neighbors per $(s, a)$ in GridWorld ($O(1)$ branching), so each Bellman sweep is $O(|S||A|)$ rather than $O(|S|^2|A|)$.</li>
+        <li><strong>Precomputation overhead dominates small/medium grids:</strong> Before the first iteration, <code>ValueIteration._compute_matrix_from_trans_func()</code> takes 1,000 Monte Carlo transition samples per $(s, a)$ pair ($O(1000 \cdot |S||A|)$), accounting for ~85&ndash;96% of total runtime in the table above.</li>
+        <li><strong>Convergence iteration count $K$ grows with grid width:</strong> Total VI runtime is $T_{\text{total}} = O(|S||A| \cdot \text{sample\_rate}) + O(K \cdot |S||A|)$. Because values must propagate across longer grid paths as the grid expands from $5\times 5$ to $25\times 25$, iterations $K$ grow from $7 \to 40$ ($\propto \sqrt{|S|}$), explaining the mild super-linear curve ($O(|S|^{1.5})$ contribution in the backup loop) observed in part (i).</li>
+    </ul>
+
+    <h2>Problem 2 &mdash; Q-Learning with <code>simple_rl</code></h2>
+    <p>
+        All Problem 2 experiments use the default $10 \times 10$ GridWorld maze from <code>examples/q_learning_viz_example.py</code>
+        (start <code>(1,1)</code>, goal <code>(10,8)</code>, 5 lava tiles, 55 wall tiles, $\gamma = 0.95$, $\text{slip} = 0.05$, $\text{step\_cost} = 0.1$, $\text{lava\_cost} = 1.0$),
+        evaluated with <code>-m agent</code> across 5 instances $\times$ 60 episodes $\times$ 200 max steps per episode against a <code>RandomAgent</code> baseline.
+    </p>
+
+    <figure style="margin: 18px 0 32px;">
+        <img
+            class="plot"
+            style="max-width: 480px;"
+            src="./media/p2_maze_reference.png"
+            alt="Default 10x10 GridWorld maze used in Problem 2 Q-learning experiments"
+        >
+        <figcaption style="color: var(--muted); font-size: 0.95rem;">
+            Reference layout of the default $10 \times 10$ maze in <code>q_learning_viz_example.py</code> (with VI optimal policy overlaid for reference).
+        </figcaption>
+    </figure>
+
+    <h3>2(a) Conceptual Comparison: Value Iteration vs. Q-Learning on OpenAI Gym</h3>
+    <p>
+        <strong>Could Value Iteration (from Problem 1) run on CartPole, MountainCar, or pixel-based Atari games?</strong>
+        <strong>No.</strong> Value Iteration cannot be directly applied to these domains for two fundamental reasons:
+    </p>
+    <ul>
+        <li><strong>Requires a full transition &amp; reward model:</strong> VI needs explicit $P(s' \mid s, a)$ and $R(s, a, s')$ for every $(s, a, s')$ tuple. In OpenAI Gym / Atari environments, physics dynamics and pixel rendering transitions are unknown black-box simulators (even <code>simple_rl</code>'s VI attempts to estimate $P$ by resetting/sampling from every state $s$, which a simulator that only steps forward cannot arbitrarily enumerate).</li>
+        <li><strong>Requires enumerating a finite, discrete state space $S$:</strong> CartPole and MountainCar have continuous real-valued state spaces ($|S| = \infty$), while Atari frames have $210 \times 160 \times 3$ RGB pixels ($256^{100{,}800}$ raw states), making tabular sweeps $V[s]$ completely intractable.</li>
+    </ul>
+    <p>
+        <strong>What features of Q-learning allow it to work on these domains?</strong>
+        Q-learning is <strong>model-free</strong> and learns <strong>online from sampled experience tuples $(s, a, r, s')$</strong> via temporal-difference updates:
+        $$Q(s, a) \leftarrow (1 - \alpha) Q(s, a) + \alpha \left[ r + \gamma \max_{a'} Q(s', a') \right]$$
+        It never needs to know $P(s' \mid s, a)$, $R(s, a, s')$, or iterate over unvisited states, enabling it to interact with any black-box environment given only observations and scalar rewards (and when paired with function approximation such as Deep Q-Networks or tile coding, it generalizes directly across continuous states and raw Atari pixels).
+    </p>
+
+    <h3>2(b) Varying Exploration Rate $\varepsilon \in \{0.01, 0.5, 0.99\}$ (plus $\varepsilon = 1, 0$)</h3>
+
+    <div class="plot-group">
+        <figure>
+            <figcaption>$\varepsilon \in \{0.01, 0.5, 0.99\}$ vs. Random Agent</figcaption>
+            <img
+                class="plot"
+                src="./media/p2_b_epsilon_main.png"
+                alt="Cumulative reward plots for epsilon = 0.01, 0.5, 0.99 vs Random"
+            >
+        </figure>
+        <figure>
+            <figcaption>Extreme Cases: $\varepsilon = 0.0$ vs. $\varepsilon = 1.0$ vs. Default ($\varepsilon = 0.1$)</figcaption>
+            <img
+                class="plot"
+                src="./media/p2_b_epsilon_extreme.png"
+                alt="Cumulative reward plots for epsilon = 0.0, 1.0, and default 0.1"
+            >
+        </figure>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Agent Configuration ($\alpha = 0.2, \gamma = 0.95$)</th>
+                <th>Final Cumulative Reward (Episode 60)</th>
+                <th>95% CI</th>
+                <th>Observed Trend</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>Random</code></td><td>-562.66</td><td>&plusmn; 25.61</td><td>Uninformed random walk baseline.</td></tr>
+            <tr><td><code>Q-learning (eps=0.01)</code></td><td>-498.70</td><td>&plusmn; 7.39</td><td>Insufficient exploration; slow to discover the distant goal.</td></tr>
+            <tr><td><code>Q-learning (eps=0.5)</code></td><td><b>-350.56</b></td><td>&plusmn; 12.52</td><td>Best cumulative reward &mdash; discovers goal route quickly over 60 episodes.</td></tr>
+            <tr><td><code>Q-learning (eps=0.99)</code></td><td>-551.04</td><td>&plusmn; 33.50</td><td>Explores 99% of the time; virtually indistinguishable from Random.</td></tr>
+            <tr><td><code>Q-learning (eps=1.0)</code></td><td>-611.94</td><td>&plusmn; 19.57</td><td>100% uniform random selection; ignores learned Q-values completely.</td></tr>
+            <tr><td><code>Q-learning (eps=0.0)</code></td><td>-485.82</td><td>&plusmn; 14.32</td><td>Purely greedy; never explores beyond ties broken early.</td></tr>
+        </tbody>
+    </table>
+
+    <ul>
+        <li><strong>(i) What happens when $\varepsilon = 1$?</strong> The agent selects a uniformly random action on 100% of steps (`numpy.random.random() > 1.0` is always False). Even though it still updates its internal Q-table in the background, it never exploits those Q-values, yielding random-walk performance ($-611.94 \pm 19.57$, comparable within noise to the Random baseline).</li>
+        <li><strong>(ii) What happens when $\varepsilon = 0$?</strong> The agent is <strong>purely greedy</strong> and never explores intentionally. Initially all $Q(s, a) = 0$, so ties are broken randomly until a step receives $-0.1$ or $-1.0$ (lava), after which the agent greedily picks the unvisited/highest-value actions and avoids known penalties &mdash; explaining why it achieves $-485.82$ (similar to $\varepsilon=0.01$ and $0.1$) rather than getting immediately stuck, though once it locks onto a suboptimal trajectory with positive/least-negative Q-values it will never test alternative shorter paths.</li>
+    </ul>
+
+    <h3>2(c) Varying Learning Rate $\alpha \in \{0.01, 0.5, 0.99\}$</h3>
+
+    <img
+        class="plot"
+        src="./media/p2_c_alpha.png"
+        alt="Cumulative reward plots for alpha = 0.01, 0.5, 0.99 vs Random"
+    >
+
+    <table>
+        <thead>
+            <tr>
+                <th>Learning Rate ($\alpha$) ($\varepsilon = 0.1, \gamma = 0.95$)</th>
+                <th>Final Cumulative Reward (Episode 60)</th>
+                <th>95% CI</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>Random</code></td><td>-562.66</td><td>&plusmn; 25.61</td></tr>
+            <tr><td><code>Q-learning (alpha=0.01)</code></td><td>-712.62</td><td>&plusmn; 27.67</td></tr>
+            <tr><td><code>Q-learning (alpha=0.5)</code></td><td>-372.52</td><td>&plusmn; 6.59</td></tr>
+            <tr><td><code>Q-learning (alpha=0.99)</code></td><td><b>-274.78</b></td><td>&plusmn; 6.90</td></tr>
+        </tbody>
+    </table>
+    <p>
+        <strong>Observed Trend:</strong> Higher learning rates dramatically improve cumulative reward over the 60-episode horizon ($\alpha = 0.99 &gt; \alpha = 0.5 &gt; \text{Random} &gt; \alpha = 0.01$).
+        Because the $10 \times 10$ GridWorld has very low transition noise ($\text{slip} = 0.05$, 95% deterministic), updating with $\alpha = 0.99$ propagates the $+0.9$ goal reward and lava penalties back along paths almost immediately after a single visit.
+        Conversely, at $\alpha = 0.01$, each transition shifts $Q(s, a)$ by only 1% of the TD error; over just 60 episodes the agent learns far too slowly and keeps incurring repeated $-0.1$ step costs and lava penalties without backing up goal values to <code>(1,1)</code>.
+    </p>
+
+    <h3>2(d) Exploration Schemes: Uniform ($\varepsilon$-Greedy) vs. Softmax</h3>
+
+    <img
+        class="plot"
+        src="./media/p2_d_explore.png"
+        alt="Cumulative reward comparison between uniform epsilon-greedy and softmax exploration"
+    >
+
+    <table>
+        <thead>
+            <tr>
+                <th>Exploration Policy ($\alpha = 0.2, \varepsilon = 0.1, \gamma = 0.95$)</th>
+                <th>Final Cumulative Reward (Episode 60)</th>
+                <th>95% CI</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>Random</code></td><td>-562.66</td><td>&plusmn; 25.61</td></tr>
+            <tr><td><code>Q-learning (uniform)</code></td><td><b>-470.32</b></td><td>&plusmn; 11.13</td></tr>
+            <tr><td><code>Q-learning (softmax)</code></td><td>-587.94</td><td>&plusmn; 20.52</td></tr>
+        </tbody>
+    </table>
+    <p>
+        <strong>Explanation:</strong> Under <code>uniform</code> exploration ($\varepsilon$-greedy), once the agent finds a promising action, it exploits that greedy action $1 - \varepsilon = 90\%$ of the time and chooses among all actions uniformly only 10% of the time.
+        In contrast, <code>simple_rl</code>'s <code>softmax</code> policy samples actions proportionally to $\exp(Q(s, a) / \beta)$ with a fixed temperature $\beta = 0.2$ (independent of $\varepsilon$).
+        Because most unvisited/intermediate GridWorld states have small negative Q-values clustered closely together (e.g., $-0.1$ to $-0.3$), dividing by $\beta = 0.2$ assigns substantial non-zero probability to multiple suboptimal actions at every state, causing the softmax agent to wander much longer across the maze corridors during early episodes and achieve lower 60-episode cumulative reward ($-587.94$) than uniform $\varepsilon$-greedy ($-470.32$).
+    </p>
+
+    <h3>2(e) Annealing in Q-Learning</h3>
+    <p>
+        <strong>What annealing does and why it helps learning:</strong>
+        In <code>QLearningAgent._anneal()</code>, toggling annealing (<code>-an</code> / <code>--anneal</code>) progressively decays both the learning rate $\alpha$ and the exploration rate $\varepsilon$ over steps and episodes according to Darken &amp; Moody's schedule:
+    </p>
+    <div class="equation-box">
+        $$\alpha_t = \frac{\alpha_0}{1 + \left(\frac{\text{step\_number}}{1000.0}\right)\left(\frac{\text{episode\_number} + 1}{2000.0}\right)}, \qquad \varepsilon_t = \frac{\varepsilon_0}{1 + \left(\frac{\text{step\_number}}{1000.0}\right)\left(\frac{\text{episode\_number} + 1}{2000.0}\right)}$$
+    </div>
+    <p>
+        (For example, over 500 episodes $\times$ 200 steps in <code>learning</code> mode, $\alpha$ decays from $0.20 \to 0.0077$ and $\varepsilon$ decays from $0.10 \to 0.0038$.)
+        Annealing resolves the <strong>exploration&ndash;exploitation</strong> and <strong>stability&ndash;plasticity</strong> trade-offs: initially, large $\varepsilon$ and $\alpha$ let the agent explore the maze broadly and quickly propagate rewards; later, shrinking $\varepsilon \to 0$ prevents unnecessary random detours or slips into lava, while shrinking $\alpha \to 0$ ensures Q-values converge smoothly instead of oscillating due to stochastic slips (satisfying the Robbins&ndash;Monro stochastic approximation conditions).
+    </p>
+    <p>
+        <strong>What you observe in the visualizer (<code>-m learning</code>) when toggling annealing:</strong>
+        Without annealing, even after finding the goal, the blue triangle continues taking random $\varepsilon = 0.1$ side-steps indefinitely and cell Q-values keep fluctuating slightly on slips.
+        When annealing is toggled on, the agent explores aggressively during the early episodes, then visibly settles into smoother, consistent paths straight to the green goal as $\varepsilon$ drops, while the displayed numerical Q-values in each grid square gradually freeze and stabilize.
+    </p>
+
+    <h3>2(f) Agent Surrounded by Walls Around Start Position <code>(1, 1)</code></h3>
+    <p>
+        Blocking off the starting cell <code>(1, 1)</code> with walls at <code>[(1,2), (2,1), (2,2)]</code> traps both the Q-learning agent and the Random agent in <code>(1, 1)</code>:
+    </p>
+
+    <img
+        class="plot"
+        src="./media/p2_f_blocked.png"
+        alt="Cumulative reward when agent is blocked at (1,1) showing exact -1200 linear drop for both agents"
+    >
+
+    <p>
+        <strong>Observed Behavior &amp; Explanation:</strong>
+        Both <code>Random</code> and <code>Q-learning</code> follow the exact same straight downward line with zero variance, finishing at <strong>$-1200.00 \pm 0.00$</strong> at Episode 60.
+        Because every action transitions back to <code>(1, 1)</code> with reward $-0.1$, neither agent can ever reach a terminal state (goal or lava). Thus, every episode exhausts the full 200-step limit, yielding $-0.1 \times 200 = -20.0$ per episode, or $-20.0 \times 60 = \mathbf{-1200.0}$ cumulatively. Meanwhile, Q-learning updates $Q((1,1), a)$ symmetrically for all 4 actions toward $V^*(1,1) = -2.0$, completely unable to discover any escape.
+    </p>
+
+    <hr style="margin-top: 48px; border: 0; border-top: 1px solid var(--line);">
+    <p>
+        The Python experiment driver script for Assignment 5 is available here:
+        <a href="./run_a5.py"><code>run_a5.py</code></a>.
+    </p>
+
+</body>
+</html>
