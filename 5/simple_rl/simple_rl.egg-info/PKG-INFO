@@ -1,0 +1,20 @@
+Metadata-Version: 2.4
+Name: simple_rl
+Version: 0.811
+Summary: A simple framework for experimenting with Reinforcement Learning in Python.
+Home-page: https://github.com/david-abel/simple_rl
+Download-URL: https://github.com/david-abel/simple_rl/tarball/0.811
+Author: David Abel
+Author-email: david_abel@brown.edu
+Keywords: Markov Decision Process,MDP,Reinforcement Learning
+License-File: LICENSE
+Dynamic: author
+Dynamic: author-email
+Dynamic: description
+Dynamic: download-url
+Dynamic: home-page
+Dynamic: keywords
+Dynamic: license-file
+Dynamic: summary
+
+A simple framework for experimenting with Reinforcement Learning in Python.
